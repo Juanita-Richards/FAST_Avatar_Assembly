@@ -14,7 +14,7 @@ public class OptimalStructureComparisons : MonoBehaviour
     [Header("Shared Grading Settings - must match BuildGrader")]
     [SerializeField] private FASTSharedGrading.Settings gradingSettings = new FASTSharedGrading.Settings();
     [Header("Output")]
-    [SerializeField] private string comparisonFolderName = "FAST_Comparisons";
+    [SerializeField] private string comparisonFolderName = "FAST_Structure_Comparisons";
     [SerializeField] private bool addTimestampToFileName = false;
     [SerializeField] private bool verboseLog = true;
     public FASTSharedGrading.Result LastResult {get;private set;}
@@ -30,10 +30,10 @@ public class OptimalStructureComparisons : MonoBehaviour
     private string ComparisonFolderPath()
     {
         string name = string.IsNullOrEmpty(comparisonFolderName)
-            ? "FAST_Comparisons"
+            ? "FAST_Structure_Comparisons"
             : comparisonFolderName.Trim();
 
-        return Path.Combine("FAST_Structure", "Grade 1", name);
+        return Path.Combine(name); //can add 
     }
 
 

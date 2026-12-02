@@ -74,7 +74,7 @@ public class OptimalStructureVisualizer : MonoBehaviour
     [ContextMenu("Load Comparison")]
     public void LoadComparison()
     {
-        string directory = $"FAST_Structure/{"Grade 1 "}/{"FAST_Comparisons"} ";
+        string directory = $"FAST_Structure_Comparisons";
         string path = Path.Combine(directory, fileName);
         //string path =
         //    Path.Combine(

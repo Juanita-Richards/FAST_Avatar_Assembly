@@ -57,7 +57,7 @@ public class OptimalStructureVRReconstructor : MonoBehaviour
     [Header("Comparison File")]
 
     [Tooltip("Name of the comparison file, resolved under " +
-             "Application.persistentDataPath/FAST_Structure/Grade 1/...")]
+             "Application.persistentDataPath/FAST_Structure_Comparisons...")]
     [SerializeField]
     private string fileName = "";
 
@@ -67,11 +67,11 @@ public class OptimalStructureVRReconstructor : MonoBehaviour
     [SerializeField]
     private bool usePersistentDataPath = true;
 
-    [Tooltip("Folder name under FAST_Structure/Grade 1/. Must match the " +
+    [Tooltip("Folder name under FAST_Structure_Comparisons. Must match the " +
              "grader's comparisonFolderName exactly, including no trailing " +
              "spaces.")]
     [SerializeField]
-    private string comparisonFolderName = "FAST_Comparisons";
+    private string comparisonFolderName = "FAST_Structure_Comparisons";
 
 
     // ========================================================================
@@ -361,8 +361,8 @@ public class OptimalStructureVRReconstructor : MonoBehaviour
         //Directory.CreateDirectory(folder);
         //return Path.Combine(folder, fileName);
 
-        string directory = $"FAST_Structure/{"Grade 1 "} ";
-        string folder = Path.Combine(directory, comparisonFolderName);
+        string directory = $"FAST_Structure_Comparisons";
+        string folder = Path.Combine(directory);
 
         Directory.CreateDirectory(folder);
 

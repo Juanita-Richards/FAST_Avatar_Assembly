@@ -82,6 +82,9 @@ public static class FASTSharedGrading
         public float normalizedPositionTolerance = 0.35f;
         public float orientationToleranceDegrees = 10f;
         public float axisToleranceDegrees = 10f;
+        // Physical port recovery tolerance: fraction of the target grid step.
+        [Range(0f, 0.1f)] public float connectionPortTolerance = 0.02f;
+        [Range(0f, 45f)] public float connectionPortAngleTolerance = 10f;
         // Anchor search always searches rotations to make the structural score view-invariant.
         // Retained for compatibility with existing Unity serialized settings.
         public bool alignWholeBuildRotation = true;
@@ -567,51 +570,128 @@ public static class FASTSharedGrading
         return values[lo];
     }
 
-    // Count attached point pairs rather than just distinct pairs of pieces.
-    // NOTE: this reads attachPoints, which the participant's build may not populate the same
-    // way the target does. It grades the TARGET's topology and checks the participant matches it.
-    static IEnumerable<Tuple<BuildingPiece, BuildingPiece>> TargetConnections(List<BuildingPiece> pieces)
+    // Count actual tube-end / connector-socket pairs, not just serialized links.
+    // A saved build can lose an attachedAttachPoint reference while its two
+    // attachment transforms still coincide in the assembled pose.
+    sealed class ConnectionPort
     {
-        var seen = new HashSet<object>();
+        public BuildingPiece piece;
+        public AttachPoint point;
+        public Transform pose;
+        public ConnectionPort linked;
+    }
+
+    static AttachPoint ReadAttachedPoint(AttachPoint point)
+    {
+        if (point == null) return null;
+        // AttachPoint resolves a saved piece and index. An obsolete index or
+        // missing list must not prevent checking the remaining physical ports.
+        try { return point.attachedAttachPoint; }
+        catch (ArgumentOutOfRangeException) { return null; }
+        catch (IndexOutOfRangeException) { return null; }
+        catch (NullReferenceException) { return null; }
+    }
+
+    static List<Tuple<BuildingPiece, BuildingPiece>> TargetConnections(
+        List<BuildingPiece> pieces, Transform root, float referenceUnit,
+        Settings settings)
+    {
+        var result = new List<Tuple<BuildingPiece, BuildingPiece>>();
+        var ports = new List<ConnectionPort>();
+        var byPoint = new Dictionary<AttachPoint, ConnectionPort>();
+        var byPose = new Dictionary<Transform, ConnectionPort>();
         foreach (var piece in pieces)
         {
-            if (piece.attachPoints == null) continue;
-            foreach (var ap in piece.attachPoints)
+            if (piece.attachPoints != null)
+                foreach (var ap in piece.attachPoints)
+                {
+                    if (ap == null || byPoint.ContainsKey(ap)) continue;
+                    ConnectionPort existing;
+                    if (ap.attachTransform != null && byPose.TryGetValue(ap.attachTransform, out existing))
+                    {
+                        if (existing.piece == piece) byPoint[ap] = existing;
+                        continue;
+                    }
+                    var port = new ConnectionPort { piece = piece, point = ap, pose = ap.attachTransform };
+                    ports.Add(port);
+                    byPoint.Add(ap, port);
+                    if (port.pose != null) byPose.Add(port.pose, port);
+                }
+            // BuildingPiece.GenAttachPoints uses direct children named Attach.
+            // Include a physical port omitted from the serialized list, too.
+            for (int i = 0; i < piece.transform.childCount; i++)
             {
-                if (ap == null || ap.attachedAttachPoint == null) continue;
-                var other = ap.attachedAttachPoint.owningPiece;
-                if (other == null || !pieces.Contains(other)) continue;
-                var tube = Tube(piece) && Connector(other) ? piece :
-                    Connector(piece) && Tube(other) ? other : null;
-                if (tube == null || seen.Contains(ap) || seen.Contains(ap.attachedAttachPoint)) continue;
-                seen.Add(ap);
-                seen.Add(ap.attachedAttachPoint);
-                yield return Tuple.Create(tube, tube == piece ? other : piece);
+                Transform child = piece.transform.GetChild(i);
+                if (!child.name.Contains("Attach") || byPose.ContainsKey(child)) continue;
+                var port = new ConnectionPort { piece = piece, pose = child };
+                ports.Add(port);
+                byPose.Add(child, port);
             }
         }
-    }
 
-    // Count distinct physical attachments even when only one side records the link.
-    static int AttachmentCount(BuildingPiece tube, BuildingPiece connector)
-    {
-        var seen = new HashSet<object>();
-        int count = 0;
-        foreach (var piece in new[] { tube, connector })
+        foreach (var port in ports)
         {
-            if (piece.attachPoints == null) continue;
-            foreach (var ap in piece.attachPoints)
-            {
-                if (ap == null || ap.attachedAttachPoint == null ||
-                    ap.attachedAttachPoint.owningPiece != (piece == tube ? connector : tube) ||
-                    seen.Contains(ap) || seen.Contains(ap.attachedAttachPoint)) continue;
-                seen.Add(ap);
-                seen.Add(ap.attachedAttachPoint);
-                count++;
-            }
+            var other = ReadAttachedPoint(port.point);
+            if (other == null) continue;
+            ConnectionPort partner;
+            if (!byPoint.TryGetValue(other, out partner) &&
+                (other.attachTransform == null || !byPose.TryGetValue(other.attachTransform, out partner)))
+                continue; // external or unavailable port; never cross build roots
+            if (port.piece == partner.piece || Tube(port.piece) == Tube(partner.piece)) continue;
+            port.linked = partner;
         }
-        return count;
-    }
 
+        var occupied = new HashSet<ConnectionPort>();
+        // Honor reciprocal records first, then one-sided records. A physical
+        // socket is used at most once, even if both endpoints record the link.
+        foreach (var port in ports.OrderByDescending(p => p.linked != null && p.linked.linked == p))
+        {
+            var partner = port.linked;
+            if (partner == null || occupied.Contains(port) || occupied.Contains(partner)) continue;
+            occupied.Add(port);
+            occupied.Add(partner);
+            result.Add(Tube(port.piece) ? Tuple.Create(port.piece, partner.piece) :
+                Tuple.Create(partner.piece, port.piece));
+        }
+
+        // Recover missing records using the physical attachment transforms.
+        // BuildingPiece.GetPotentialAlignment mates ports at the same position
+        // with opposing forward axes. Axial twist is not an attachment test.
+        // Use a tight fraction of a reference grid step, NOT piece-center overlap.
+        var tubes = ports.Where(p => Tube(p.piece) && p.pose != null && !occupied.Contains(p)).ToList();
+        var connectors = ports.Where(p => Connector(p.piece) && p.pose != null && !occupied.Contains(p)).ToList();
+        int n = tubes.Count, m = connectors.Count;
+        if (n == 0 || m == 0 || referenceUnit <= 0f) return result;
+        float tolerance = referenceUnit * Mathf.Clamp(settings.connectionPortTolerance, 0f, 0.1f);
+        float facingThreshold = -Mathf.Cos(Mathf.Clamp(settings.connectionPortAngleTolerance, 0f, 45f) * Mathf.Deg2Rad);
+        int size = n + m;
+        const double unmatchedCost = 10.0, invalidCost = 1000000.0;
+        var costs = new double[size, size];
+        for (int i = 0; i < size; i++)
+            for (int j = 0; j < size; j++)
+                costs[i, j] = i >= n && j >= m ? 0.0 :
+                    i >= n || j >= m ? unmatchedCost : invalidCost;
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < m; j++)
+            {
+                Transform a = tubes[i].pose, b = connectors[j].pose;
+                float distance = Vector3.Distance(root.InverseTransformPoint(a.position),
+                    root.InverseTransformPoint(b.position));
+                if (distance > tolerance + 1e-6f || Vector3.Dot(a.forward, b.forward) > facingThreshold + 1e-6f)
+                    continue;
+                costs[i, j] = distance / Mathf.Max(referenceUnit, 1e-6f);
+            }
+        // Maximize the number of valid port pairs, then minimize their gap.
+        // This avoids a greedy nearest-port match stealing another valid socket.
+        int[] mapping = Hungarian(costs);
+        for (int i = 0; i < n; i++)
+        {
+            int j = mapping[i];
+            if (j >= 0 && j < m && costs[i, j] < unmatchedCost)
+                result.Add(Tuple.Create(tubes[i].piece, connectors[j].piece));
+        }
+        return result;
+    }
 
     // Deterministic seed list. Identity is produced by forward/up, so it is not listed twice.
     static IEnumerable<Quaternion> AlignmentSeeds()
@@ -735,7 +815,8 @@ public static class FASTSharedGrading
         public int attachmentCount;
     }
 
-    static StructureGraph MakeStructureGraph(List<BuildingPiece> pieces)
+    static StructureGraph MakeStructureGraph(List<BuildingPiece> pieces,
+        List<Tuple<BuildingPiece, BuildingPiece>> connections)
     {
         int n = pieces.Count;
         var graph = new StructureGraph {
@@ -746,7 +827,7 @@ public static class FASTSharedGrading
         for (int i = 0; i < n; i++) graph.neighbors[i] = new List<int>();
         var indexes = new Dictionary<BuildingPiece, int>();
         for (int i = 0; i < n; i++) indexes[pieces[i]] = i;
-        foreach (var connection in TargetConnections(pieces))
+        foreach (var connection in connections)
         {
             int a, b;
             if (!indexes.TryGetValue(connection.Item1, out a) ||
@@ -979,10 +1060,12 @@ public static class FASTSharedGrading
 
     static void ApplyConnectedStructuralGrade(Result r, List<BuildingPiece> ps,
         List<BuildingPiece> ts, Transform participantRoot, Transform targetRoot,
-        Vector3 pc, Vector3 tc, float targetUnit, Settings settings)
+        Vector3 pc, Vector3 tc, float targetUnit, Settings settings,
+        List<Tuple<BuildingPiece, BuildingPiece>> targetEdges,
+        List<Tuple<BuildingPiece, BuildingPiece>> participantEdges)
     {
-        var tGraph = MakeStructureGraph(ts);
-        var pGraph = MakeStructureGraph(ps);
+        var tGraph = MakeStructureGraph(ts, targetEdges);
+        var pGraph = MakeStructureGraph(ps, participantEdges);
         r.geometricPositionMatches = r.correctPositions; // original position-only number
         var structural = FindConnectedStructuralAlignment(ps, ts, participantRoot,
             targetRoot, pc, tc, targetUnit, settings, tGraph, pGraph);
@@ -1026,7 +1109,7 @@ public static class FASTSharedGrading
             $"targetRotationOption={r.structuralTargetRotationIndex} " +
             $"participantRotationOption={r.structuralParticipantRotationIndex}");
         if (tGraph.attachmentCount == 0)
-            r.diagnosticLog.Add("[STRUCTURAL WARNING] Target attachPoints contain no tube-connector links; " +
+            r.diagnosticLog.Add("[STRUCTURAL WARNING] Target contains no recorded or geometrically recovered tube-connector links; " +
                 "branch matching cannot establish structural overlap beyond a pivot.");
         if (r.structuralCandidatesTruncated > 0)
             r.diagnosticLog.Add("[STRUCTURAL WARNING] At least one correspondence search hit the " +
@@ -1229,12 +1312,14 @@ public static class FASTSharedGrading
 
         // A target connection passes only if the mapped tube color and connector type
         // are correct AND those participant pieces are physically attached.
+        var targetEdges = TargetConnections(ts, targetRoot, tu, settings);
+        var participantEdges = TargetConnections(ps, participantRoot, tu, settings);
+        r.targetConnections = targetEdges.Count;
         var usedAttachments = new Dictionary<string, int>();
-        foreach (var edge in TargetConnections(ts))
+        foreach (var edge in targetEdges)
         {
             var tube = edge.Item1;
             var connector = edge.Item2;
-            r.targetConnections++;
             var tm = r.matches.FirstOrDefault(x => x.target == tube);
             var cm = r.matches.FirstOrDefault(x => x.target == connector);
             string reason = tm == null ? "missing mapped tube" :
@@ -1246,7 +1331,9 @@ public static class FASTSharedGrading
                 string key = tm.participant.GetInstanceID() + ":" + cm.participant.GetInstanceID();
                 int used;
                 usedAttachments.TryGetValue(key, out used);
-                if (used < AttachmentCount(tm.participant, cm.participant))
+                int available = participantEdges.Count(e => e.Item1 == tm.participant &&
+                    e.Item2 == cm.participant);
+                if (used < available)
                 {
                     usedAttachments[key] = used + 1;
                     reason = "PASS";
@@ -1260,34 +1347,11 @@ public static class FASTSharedGrading
         // only to guarantee that its alignment cannot change colors/connectors/
         // connections; the two stages use the same unchanged scene data.
         ApplyConnectedStructuralGrade(r, ps, ts, participantRoot, targetRoot,
-            pc, tc, tu, settings);
+            pc, tc, tu, settings, targetEdges, participantEdges);
         return r;
     }
 
-    static bool BetterAlignment(List<Tuple<int, int>> candidate, Quaternion cq,
-        List<Tuple<int, int>> current, Quaternion q, List<BuildingPiece> ps, List<BuildingPiece> ts,
-        Transform pr, Transform tr, Vector3 pc, Vector3 tc, float pu, float tu)
-    {
-        if (candidate.Count != current.Count) return candidate.Count > current.Count;
-        float candidateMax = 0f, currentMax = 0f;
-        float candidateSum = 0f, currentSum = 0f;
-        foreach (var pair in candidate)
-        {
-            float d = Vector3.Distance(cq * ((Local(pr, ps[pair.Item1]) - pc) / pu),
-                (Local(tr, ts[pair.Item2]) - tc) / tu);
-            candidateMax = Mathf.Max(candidateMax, d);
-            candidateSum += d;
-        }
-        foreach (var pair in current)
-        {
-            float d = Vector3.Distance(q * ((Local(pr, ps[pair.Item1]) - pc) / pu),
-                (Local(tr, ts[pair.Item2]) - tc) / tu);
-            currentMax = Mathf.Max(currentMax, d);
-            currentSum += d;
-        }
-        return candidateMax < currentMax - 1e-5f ||
-            (Mathf.Abs(candidateMax - currentMax) <= 1e-5f && candidateSum < currentSum - 1e-5f);
-    }
+   
 
     public static void Log(Result r, bool details)
     {
