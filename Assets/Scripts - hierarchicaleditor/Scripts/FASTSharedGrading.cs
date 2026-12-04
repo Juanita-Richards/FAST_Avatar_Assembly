@@ -16,6 +16,7 @@ public static class FASTSharedGrading
         public int candidateNumber, orientationIndex = -1;
         public int targetRotationIndex = -1, participantRotationIndex = -1;
         public int matchedCount, targetCount;
+        public int propertyMatches, correctColors, correctConnectors, correctConnections;
         public float residual, scale = 1f;
         public bool improved, rejected, truncated;
         public Quaternion rotation;
@@ -70,14 +71,15 @@ public static class FASTSharedGrading
         public int winningTargetConnectorIndex, winningParticipantConnectorIndex;
         public int winningTargetChildIndex, winningParticipantChildIndex;
         public Vector3 winningTargetAnchorWorldPosition, winningParticipantAnchorWorldPosition;
-        public int winningOrientationIndex, alignmentCandidatesEvaluated;
+        // The 24-seed index is debug-only; -1 for an official grade.
+        public int winningOrientationIndex = -1, alignmentCandidatesEvaluated;
         public float alignmentResidualSum;
         public int structurallyMatchedPieces;
-        // Independent connector/attachment-based structural analysis.
-        // Property scores and the original r.matches list remain untouched.
+        // One connected structural alignment for every score.
+        // geometricPositionMatches counts property pairs in that same frame.
         public int geometricPositionMatches, structuralMissing;
-        public int structuralCandidatesEvaluated, structuralCandidatesTruncated;
-        public int structuralTargetRotationIndex, structuralParticipantRotationIndex;
+        public int structuralCandidatesEvaluated, structuralCandidatesTruncated, structuralWinningCandidateNumber;
+        public int structuralTargetRotationIndex = -1, structuralParticipantRotationIndex = -1;
         public string structuralTargetAnchorPath, structuralParticipantAnchorPath;
         public Quaternion structuralAlignmentRotation = Quaternion.identity;
         public Vector3 structuralAlignmentTranslation;
@@ -829,7 +831,7 @@ public static class FASTSharedGrading
     }
 
     // -------------------------------------------------------------------------
-    // STRUCTURAL GRADING ONLY (independent of color/connection property scores)
+    // CONNECTED STRUCTURAL ALIGNMENT (shared by all official scores)
     // -------------------------------------------------------------------------
     // For each same-type connector anchor pair and each rotation explicitly
     // declared on the two connectors, rotate the participant relative to the
@@ -837,8 +839,7 @@ public static class FASTSharedGrading
     // A node gets structural credit only when its attachment to an already
     // matched neighboring node exists in the participant build. Invalid branches
     // stop there; other branches continue. Colors are intentionally ignored.
-    // The original positional matching and all property calculations below
-    // remain unchanged so that verified property results are preserved.
+    // Property scores break equal structural-count ties but never add structural credit.
 
     sealed class StructureGraph
     {
@@ -1001,17 +1002,155 @@ public static class FASTSharedGrading
         }
     }
 
+    // Preserve every structurally accepted pair. Complete the correspondence only
+    // in the SAME candidate frame, including pieces beyond a broken branch.
+    // Remaining pieces are matched one-to-one by category and distance; no new
+    // rotation, translation, scaling or independent alignment is fitted here.
+    static List<Tuple<int, int>> SharedPropertyAssignment(List<BuildingPiece> ps,
+        List<BuildingPiece> ts, float[,] distances, int[] structuralMap, float tolerance)
+    {
+        var mapping = new List<Tuple<int, int>>(); // participant index, target index
+        var used = new HashSet<int>();
+        for (int t = 0; t < ts.Count; t++)
+        {
+            int p = structuralMap[t];
+            if (p < 0) continue;
+            mapping.Add(Tuple.Create(p, t));
+            used.Add(p);
+        }
+        var remainingP = Enumerable.Range(0, ps.Count).Where(p => !used.Contains(p)).ToArray();
+        var remainingT = Enumerable.Range(0, ts.Count).Where(t => structuralMap[t] < 0).ToArray();
+        int n = remainingP.Length, m = remainingT.Length, size = n + m;
+        if (n == 0 || m == 0) return mapping;
+        // Valid costs are <= 1. A dummy cost above the maximum total valid cost
+        // makes cardinality the primary objective, then minimizes distance.
+        double unmatched = size + 1.0, invalid = unmatched * (size + 1.0) * 4.0;
+        double divisor = Math.Max(1.0, tolerance + 1e-5);
+        var costs = new double[size, size];
+        for (int i = 0; i < size; i++)
+            for (int j = 0; j < size; j++)
+                costs[i, j] = i >= n && j >= m ? 0.0 :
+                    i >= n || j >= m ? unmatched : invalid;
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < m; j++)
+            {
+                int p = remainingP[i], t = remainingT[j];
+                if (Tube(ps[p]) != Tube(ts[t])) continue;
+                if (distances[t, p] <= tolerance + 1e-5f)
+                    costs[i, j] = distances[t, p] / divisor;
+            }
+        var selected = Hungarian(costs);
+        for (int i = 0; i < n; i++)
+        {
+            int j = selected[i];
+            if (j >= 0 && j < m && costs[i, j] < unmatched)
+                mapping.Add(Tuple.Create(remainingP[i], remainingT[j]));
+        }
+        return mapping.OrderBy(pair => pair.Item2).ToList();
+    }
+
+    static bool ColorPass(BuildingPiece t, BuildingPiece p) =>
+        Tube(t) && Tube(p) && t.pieceColor == p.pieceColor;
+    static bool ConnectorPass(BuildingPiece t, BuildingPiece p) =>
+        Connector(t) && Connector(p) && t.pieceType == p.pieceType;
+
+    // The identical connection routine is used for candidate tie-breaking and
+    // the final reported score. Multiple distinct ports between a pair count
+    // separately, but no participant attachment can be credited twice.
+    static int ScoreConnections(Dictionary<BuildingPiece, BuildingPiece> mapped,
+        List<Tuple<BuildingPiece, BuildingPiece>> targetEdges,
+        List<Tuple<BuildingPiece, BuildingPiece>> participantEdges,
+        List<string> log = null)
+    {
+        var remaining = new Dictionary<Tuple<BuildingPiece, BuildingPiece>, int>();
+        foreach (var edge in participantEdges)
+        {
+            int count;
+            remaining.TryGetValue(edge, out count);
+            remaining[edge] = count + 1;
+        }
+        int correct = 0;
+        foreach (var edge in targetEdges)
+        {
+            BuildingPiece tube, connector;
+            string reason;
+            if (!mapped.TryGetValue(edge.Item1, out tube)) reason = "missing mapped tube";
+            else if (!mapped.TryGetValue(edge.Item2, out connector)) reason = "missing mapped connector";
+            else if (!ColorPass(edge.Item1, tube)) reason = "wrong tube color";
+            else if (!ConnectorPass(edge.Item2, connector)) reason = "wrong connector type";
+            else
+            {
+                var key = Tuple.Create(tube, connector);
+                int available;
+                if (remaining.TryGetValue(key, out available) && available > 0)
+                {
+                    remaining[key] = available - 1;
+                    correct++;
+                    reason = "PASS";
+                }
+                else reason = "not connected";
+            }
+            if (log != null) log.Add($"[CONNECTION] {edge.Item1.name} <-> {edge.Item2.name}: {reason}");
+        }
+        return correct;
+    }
+
+    sealed class PropertyCandidate
+    {
+        public List<Tuple<int, int>> mapping;
+        public int colors, connectors, connections;
+        public float residual;
+    }
+
+    static PropertyCandidate EvaluateProperties(List<BuildingPiece> ps, List<BuildingPiece> ts,
+        float[,] distances, int[] structuralMap, Settings settings,
+        List<Tuple<BuildingPiece, BuildingPiece>> targetEdges,
+        List<Tuple<BuildingPiece, BuildingPiece>> participantEdges)
+    {
+        var properties = new PropertyCandidate {
+            mapping = SharedPropertyAssignment(ps, ts, distances, structuralMap, settings.PositionTolerance)
+        };
+        var mapped = new Dictionary<BuildingPiece, BuildingPiece>();
+        foreach (var pair in properties.mapping)
+        {
+            var p = ps[pair.Item1]; var t = ts[pair.Item2];
+            mapped.Add(t, p);
+            if (ColorPass(t, p)) properties.colors++;
+            if (ConnectorPass(t, p)) properties.connectors++;
+            properties.residual += distances[pair.Item2, pair.Item1];
+        }
+        properties.connections = ScoreConnections(mapped, targetEdges, participantEdges);
+        return properties;
+    }
+
+    // Lexicographic comparison: connected structural count is non-negotiable.
+    // Equal structural counts can be disambiguated by the independent properties.
+    static bool BetterSharedAlignment(int count, float error, PropertyCandidate properties,
+        ConnectedStructuralResult best)
+    {
+        if (count != best.matchedCount) return count > best.matchedCount;
+        if (best.properties == null) return true;
+        if (properties.colors != best.properties.colors) return properties.colors > best.properties.colors;
+        if (properties.connections != best.properties.connections) return properties.connections > best.properties.connections;
+        if (properties.connectors != best.properties.connectors) return properties.connectors > best.properties.connectors;
+        if (properties.mapping.Count != best.properties.mapping.Count)
+            return properties.mapping.Count > best.properties.mapping.Count;
+        if (Mathf.Abs(error - best.residualSum) > 1e-5f) return error < best.residualSum;
+        return properties.residual < best.properties.residual - 1e-5f;
+    }
+
     sealed class ConnectedStructuralResult
     {
         public Quaternion rotation = Quaternion.identity;
         public Vector3 translation = Vector3.zero;
         public int targetAnchor = -1, participantAnchor = -1;
         public int targetRotationOption = -1, participantRotationOption = -1;
-        public int candidates, truncatedCandidates;
+        public int candidates, truncatedCandidates, winningCandidateNumber;
         public int matchedCount;
         public float residualSum = float.PositiveInfinity;
         public int[] targetToParticipant;
         public float[] positionalErrors;
+        public PropertyCandidate properties;
     }
 
     static ConnectedStructuralResult FindConnectedStructuralAlignment(
@@ -1019,6 +1158,8 @@ public static class FASTSharedGrading
         Transform participantRoot, Transform targetRoot,
         Vector3 pc, Vector3 tc, float targetUnit, Settings settings,
         StructureGraph targetGraph, StructureGraph participantGraph,
+        List<Tuple<BuildingPiece, BuildingPiece>> targetEdges,
+        List<Tuple<BuildingPiece, BuildingPiece>> participantEdges,
         List<AlignmentCandidate> trace)
     {
         var result = new ConnectedStructuralResult();
@@ -1081,9 +1222,10 @@ public static class FASTSharedGrading
                             eligible, distances, targetGraph, participantGraph);
                         search.Run();
                         if (search.truncated) result.truncatedCandidates++;
-                        bool improved = search.bestCount > result.matchedCount ||
-                            (search.bestCount == result.matchedCount &&
-                             search.bestError < result.residualSum - 1e-5f);
+                        var properties = EvaluateProperties(ps, ts, distances, search.bestAssignment,
+                            settings, targetEdges, participantEdges);
+                        bool improved = BetterSharedAlignment(search.bestCount, search.bestError,
+                            properties, result);
                         if (trace != null)
                             trace.Add(new AlignmentCandidate {
                                 search = AlignmentSearch.ConnectedStructural,
@@ -1091,6 +1233,8 @@ public static class FASTSharedGrading
                                 targetRotationIndex = to, participantRotationIndex = po,
                                 matchedCount = search.bestCount, targetCount = ts.Count,
                                 residual = search.bestError, improved = improved, truncated = search.truncated,
+                                propertyMatches = properties.mapping.Count, correctColors = properties.colors,
+                                correctConnectors = properties.connectors, correctConnections = properties.connections,
                                 rotation = q, translation = tc + targetUnit * shift - q * pc,
                                 targetPivotLocal = Local(targetRoot, ts[ti]),
                                 participantPivotLocal = Local(participantRoot, ps[pi]),
@@ -1108,6 +1252,8 @@ public static class FASTSharedGrading
                             result.targetRotationOption = to;
                             result.participantRotationOption = po;
                             result.matchedCount = search.bestCount;
+                            result.properties = properties;
+                            result.winningCandidateNumber = result.candidates;
                             result.residualSum = search.bestError;
                             result.targetToParticipant = (int[])search.bestAssignment.Clone();
                             result.positionalErrors = new float[ts.Count];
@@ -1123,7 +1269,7 @@ public static class FASTSharedGrading
         return result;
     }
 
-    static void ApplyConnectedStructuralGrade(Result r, List<BuildingPiece> ps,
+    static ConnectedStructuralResult ApplyConnectedStructuralGrade(Result r, List<BuildingPiece> ps,
         List<BuildingPiece> ts, Transform participantRoot, Transform targetRoot,
         Vector3 pc, Vector3 tc, float targetUnit, Settings settings,
         List<Tuple<BuildingPiece, BuildingPiece>> targetEdges,
@@ -1132,10 +1278,11 @@ public static class FASTSharedGrading
     {
         var tGraph = MakeStructureGraph(ts, targetEdges);
         var pGraph = MakeStructureGraph(ps, participantEdges);
-        r.geometricPositionMatches = r.correctPositions; // original position-only number
         var structural = FindConnectedStructuralAlignment(ps, ts, participantRoot,
-            targetRoot, pc, tc, targetUnit, settings, tGraph, pGraph, trace);
+            targetRoot, pc, tc, targetUnit, settings, tGraph, pGraph, targetEdges, participantEdges, trace);
+        r.geometricPositionMatches = structural.properties == null ? 0 : structural.properties.mapping.Count;
         r.structuralCandidatesEvaluated = structural.candidates;
+        r.structuralWinningCandidateNumber = structural.winningCandidateNumber;
         r.structuralCandidatesTruncated = structural.truncatedCandidates;
         r.structuralAlignmentRotation = structural.rotation;
         r.structuralAlignmentResidualSum = structural.residualSum;
@@ -1217,8 +1364,7 @@ public static class FASTSharedGrading
             r.diagnosticLog.Add($"[STRUCTURAL NO CREDIT] " +
                 AnchorHierarchyPath(targetRoot, target.transform) + " reason=" + reason);
         }
-        // The axis diagnostic uses the structural alignment, not the independent
-        // position-only property alignment. This is separate from the graph score.
+        // The axis diagnostic uses the same winning structural rotation.
         var ta = Axes(ts, targetRoot, tc, targetUnit, Quaternion.identity);
         var pa = Axes(ps, participantRoot, pc, targetUnit, structural.rotation);
         r.targetAxisCount = ta.Count;
@@ -1226,6 +1372,25 @@ public static class FASTSharedGrading
         r.axisEvaluated = ta.Count > 0 && pa.Count > 0;
         r.structuralAxisError = r.axisEvaluated ? AxisError(ta, pa) : 180f;
         r.structuralAxisCorrect = r.axisEvaluated && r.structuralAxisError <= settings.AxisTolerance;
+        return structural;
+    }
+
+    // Standalone legacy diagnostic. This method returns only a preview trace;
+    // it never calculates, modifies, or supplies an official grading Result.
+    public static List<AlignmentCandidate> TraceGeometricDebug(Transform targetRoot,
+        Transform participantRoot, Settings settings)
+    {
+        var trace = new List<AlignmentCandidate>();
+        if (targetRoot == null || participantRoot == null) return trace;
+        if (settings == null) settings = new Settings();
+        var ts = Pieces(targetRoot); var ps = Pieces(participantRoot);
+        Vector3 tc, pc; float tu, pu;
+        if (!TryCentre(ts, targetRoot, out tc) || !TryCentre(ps, participantRoot, out pc) ||
+            !TryUnit(ts, targetRoot, out tu)) return trace;
+        if (!TryUnit(ps, participantRoot, out pu)) pu = tu;
+        FindBestAnchoredAlignment(ps, ts, participantRoot, targetRoot, pc, tc, pu, tu,
+            settings, out _, out _, out _, out _, out _, out _, out _, out _, trace);
+        return trace;
     }
 
     public static Result Grade(Transform targetRoot, Transform participantRoot, Settings settings)
@@ -1269,20 +1434,25 @@ public static class FASTSharedGrading
         r.targetUnit = tu;
         r.participantUnit = pu;
 
-        Quaternion q;
-        Vector3 shift;
-        List<Tuple<int, int>> mappings;
-        int pa, ta, oi, evaluated;
-        float residualSum;
-        FindBestAnchoredAlignment(ps, ts, participantRoot, targetRoot, pc, tc, pu, tu,
-            settings, out q, out shift, out mappings, out pa, out ta, out oi,
-            out evaluated, out residualSum, trace);
+        // Detect all physical tube/connector links ONCE per build. The same
+        // edge lists feed structural traversal, tie-breaking and final scoring.
+        var targetEdges = TargetConnections(ts, targetRoot, tu, settings);
+        var participantEdges = TargetConnections(ps, participantRoot, tu, settings);
+        r.targetConnections = targetEdges.Count;
+        var structural = ApplyConnectedStructuralGrade(r, ps, ts, participantRoot,
+            targetRoot, pc, tc, tu, settings, targetEdges, participantEdges, trace);
+        int pa = structural.participantAnchor, ta = structural.targetAnchor;
         if (pa < 0 || ta < 0)
         {
             r.unitsComparable = false;
-            r.diagnosticLog.Add("[NOT GRADED] No connector anchor pairs available.");
+            r.axisEvaluated = false;
+            r.structuralAxisCorrect = false;
+            r.diagnosticLog.Add("[NOT GRADED] No compatible connector-symmetry alignment; no independent fallback used.");
             return r;
         }
+        Quaternion q = structural.rotation;
+        Vector3 shift = structural.translation;
+        var mappings = structural.properties.mapping;
         r.anchorAlignmentApplied = true;
         r.winningTargetAnchor = ts[ta].name;
         r.winningParticipantAnchor = ps[pa].name;
@@ -1296,31 +1466,23 @@ public static class FASTSharedGrading
         r.winningParticipantChildIndex = ps[pa].transform.GetSiblingIndex();
         r.winningTargetAnchorWorldPosition = ts[ta].transform.position;
         r.winningParticipantAnchorWorldPosition = ps[pa].transform.position;
-        r.winningOrientationIndex = oi;
-        r.alignmentCandidatesEvaluated = evaluated;
-        r.alignmentResidualSum = residualSum;
-        r.structurallyMatchedPieces = mappings.Count;
-        r.alignmentRotation = q;
-        // Position transforms: pNormalized=(pLocal-pc)/pu, targetNormalized=q*pNormalized+shift.
-        // Target local output: tc + tu*(q*((pLocal-pc)/pu)+shift).
-        r.alignmentTranslation = tc + tu * shift - (q * pc) * (tu / pu);
-        r.diagnosticLog.Add($"[ANCHOR SEARCH] {evaluated} candidate rotations; " +
-            $"winner target={r.winningTargetAnchor}, participant={r.winningParticipantAnchor}, " +
-            $"orientationIndex={oi}, overlap={mappings.Count}/{ts.Count}, " +
-            $"residualSum={residualSum:F4}\n" +
-            $"[WINNING TARGET PIVOT] path={r.winningTargetAnchorPath} " +
-            $"childIndex={r.winningTargetChildIndex} connectorIndex={r.winningTargetConnectorIndex} instanceID={r.winningTargetAnchorInstanceID} " +
-            $"worldPosition={r.winningTargetAnchorWorldPosition}\n" +
-            $"[WINNING PARTICIPANT PIVOT] path={r.winningParticipantAnchorPath} " +
-            $"childIndex={r.winningParticipantChildIndex} connectorIndex={r.winningParticipantConnectorIndex} instanceID={r.winningParticipantAnchorInstanceID} " +
-            $"worldPosition={r.winningParticipantAnchorWorldPosition}");
+        r.alignmentCandidatesEvaluated = structural.candidates;
+        r.alignmentResidualSum = structural.residualSum;
+        r.alignmentRotation = r.structuralAlignmentRotation;
+        r.alignmentTranslation = r.structuralAlignmentTranslation;
+        r.diagnosticLog.Add($"[SHARED ALIGNMENT] {structural.candidates} candidate rotations; " +
+            $"target={r.winningTargetAnchorPath}, participant={r.winningParticipantAnchorPath}, " +
+            $"symmetries={structural.targetRotationOption}/{structural.participantRotationOption}; " +
+            $"structural={structural.matchedCount}/{ts.Count}, property pairs={mappings.Count}, " +
+            $"colors={structural.properties.colors}, connectors={structural.properties.connectors}, " +
+            $"connections={structural.properties.connections}/{r.targetConnections}");
 
         foreach (var ij in mappings)
         {
             var p = ps[ij.Item1];
             var t = ts[ij.Item2];
             Vector3 tp = Local(targetRoot, t), pp = Local(participantRoot, p);
-            Vector3 pNorm = (pp - pc) / pu;
+            Vector3 pNorm = (pp - pc) / tu;
             Vector3 matchedNorm = q * pNorm + shift;
             Vector3 aligned = tc + matchedNorm * tu;
             Quaternion tr = Rotation(targetRoot, t);
@@ -1345,34 +1507,20 @@ public static class FASTSharedGrading
         }
         r.missing = ts.Count - r.matches.Count;
         r.extra = ps.Count - r.matches.Count;
-        r.correctPositions = r.matches.Count(x => x.positionCorrect);
+        r.geometricPositionMatches = r.matches.Count(x => x.positionCorrect);
         foreach (var t in ts.Where(x => !r.matches.Any(m => m.target == x)))
             r.diagnosticLog.Add("[MISSING] " + t.name);
         foreach (var p in ps.Where(x => !r.matches.Any(m => m.participant == x)))
             r.diagnosticLog.Add("[EXTRA/UNMATCHED] " + p.name);
-        if (r.correctPositions == 0)
-            r.diagnosticLog.Add("[WARNING] Zero geometric overlap in the original property alignment.");
-
-        // Compare directions in the SAME registered frame, not unaligned source frames.
-        var targetAxes = Axes(ts, targetRoot, tc, tu, Quaternion.identity);
-        var participantAxes = Axes(ps, participantRoot, pc, pu, q);
-        r.targetAxisCount = targetAxes.Count;
-        r.participantAxisCount = participantAxes.Count;
-        r.axisEvaluated = targetAxes.Count > 0 && participantAxes.Count > 0;
-        r.structuralAxisError = r.axisEvaluated ? AxisError(targetAxes, participantAxes) : 180f;
-        r.structuralAxisCorrect = r.axisEvaluated && r.structuralAxisError <= settings.AxisTolerance;
-
         foreach (var match in r.matches)
         {
-            match.colorCorrect = Tube(match.target) && Tube(match.participant) &&
-                match.target.pieceColor == match.participant.pieceColor;
-            match.connectorCorrect = Connector(match.target) && Connector(match.participant) &&
-                match.target.pieceType == match.participant.pieceType;
+            match.colorCorrect = match.positionCorrect && ColorPass(match.target, match.participant);
+            match.connectorCorrect = match.positionCorrect && ConnectorPass(match.target, match.participant);
             match.orientationError = ErrorAngle(match.target, match.participant,
                 match.targetRotation, match.alignedParticipantRotation);
-            match.orientationCorrect = match.orientationError <= settings.OrientationTolerance;
-            r.diagnosticLog.Add($"[PAIR] target={match.target.name} ({match.target.pieceType}/{match.target.pieceColor}) " +
-                $"participant={match.participant.name} ({match.participant.pieceType}/{match.participant.pieceColor}) " +
+            match.orientationCorrect = match.positionCorrect && match.orientationError <= settings.OrientationTolerance;
+            r.diagnosticLog.Add($"[PAIR] target={AnchorHierarchyPath(targetRoot, match.target.transform)} ({match.target.pieceType}/{match.target.pieceColor}) " +
+                $"participant={AnchorHierarchyPath(participantRoot, match.participant.transform)} ({match.participant.pieceType}/{match.participant.pieceColor}) " +
                 $"posErrNormalized={match.positionError:F4} posOK={match.positionCorrect} " +
                 $"rotErr={(match.orientationError > 180f ? "n/a" : match.orientationError.ToString("F2"))} " +
                 $"rotOK={match.orientationCorrect} colorOK={match.colorCorrect} " +
@@ -1382,44 +1530,22 @@ public static class FASTSharedGrading
         r.correctConnectors = r.matches.Count(x => x.connectorCorrect);
         r.correctOrientations = r.matches.Count(x => x.orientationCorrect);
 
-        // A target connection passes only if the mapped tube color and connector type
-        // are correct AND those participant pieces are physically attached.
-        var targetEdges = TargetConnections(ts, targetRoot, tu, settings);
-        var participantEdges = TargetConnections(ps, participantRoot, tu, settings);
-        r.targetConnections = targetEdges.Count;
-        var usedAttachments = new Dictionary<string, int>();
-        foreach (var edge in targetEdges)
+        var finalMap = r.matches.Where(m => m.positionCorrect)
+            .ToDictionary(m => m.target, m => m.participant);
+        r.correctConnections = ScoreConnections(finalMap, targetEdges, participantEdges, r.connectionLog);
+        // All structural pairs must remain identical in the final property map.
+        if (finalMap.Count != structural.properties.mapping.Count ||
+            r.structuralMatches.Any(m => !finalMap.ContainsKey(m.target) ||
+            finalMap[m.target] != m.participant) ||
+            r.correctColors != structural.properties.colors ||
+            r.correctConnectors != structural.properties.connectors ||
+            r.correctConnections != structural.properties.connections ||
+            (r.correctColors == 0 && r.correctConnections != 0))
         {
-            var tube = edge.Item1;
-            var connector = edge.Item2;
-            var tm = r.matches.FirstOrDefault(x => x.target == tube);
-            var cm = r.matches.FirstOrDefault(x => x.target == connector);
-            string reason = tm == null ? "missing mapped tube" :
-                cm == null ? "missing mapped connector" :
-                !tm.colorCorrect ? "wrong tube color" :
-                !cm.connectorCorrect ? "wrong connector type" : null;
-            if (reason == null)
-            {
-                string key = tm.participant.GetInstanceID() + ":" + cm.participant.GetInstanceID();
-                int used;
-                usedAttachments.TryGetValue(key, out used);
-                int available = participantEdges.Count(e => e.Item1 == tm.participant &&
-                    e.Item2 == cm.participant);
-                if (used < available)
-                {
-                    usedAttachments[key] = used + 1;
-                    reason = "PASS";
-                    r.correctConnections++;
-                }
-                else reason = "not connected";
-            }
-            r.connectionLog.Add($"[CONNECTION] {tube.name} <-> {connector.name}: {reason}");
+            r.unitsComparable = false;
+            r.diagnosticLog.Add("[INVARIANT FAILURE] Final correspondence or scores differ from the winning shared candidate.");
+            Debug.LogError("FAST: shared alignment consistency check failed; do not use this grade.");
         }
-        // Independent structural stage. Runs AFTER the original calculations
-        // only to guarantee that its alignment cannot change colors/connectors/
-        // connections; the two stages use the same unchanged scene data.
-        ApplyConnectedStructuralGrade(r, ps, ts, participantRoot, targetRoot,
-            pc, tc, tu, settings, targetEdges, participantEdges, trace);
         return r;
     }
 
@@ -1458,23 +1584,19 @@ public static class FASTSharedGrading
             return;
         }
         Debug.Log("========== FAST GRADING ==========\n" +
-            "STAGE 0: ORIGINAL GEOMETRIC ALIGNMENT (preserved for property scoring)\n" +
-            $"Candidates tested: {r.alignmentCandidatesEvaluated}\n" +
-            $"Winning anchors: target={r.winningTargetAnchor}, participant={r.winningParticipantAnchor}\n" +
-            $"Target pivot hierarchy: {r.winningTargetAnchorPath}\n" +
-            $"Participant pivot hierarchy: {r.winningParticipantAnchorPath}\n" +
-            $"Target/participant child indexes (zero-based): {r.winningTargetChildIndex}/{r.winningParticipantChildIndex}\n" +
-            $"Target/participant connector indexes: {r.winningTargetConnectorIndex}/{r.winningParticipantConnectorIndex}\n" +
-            $"Winning orientation index: {r.winningOrientationIndex}\n" +
-            $"Property-alignment geometric overlap: {r.geometricPositionMatches}/{r.targetCount}\n" +
-            $"Total normalized residual: {r.alignmentResidualSum:F4}\n\n" +
-            "STAGE 1: CONNECTED STRUCTURAL ANALYSIS (connector type + rotation + links; no color)\n" +
+            "STAGE 1: CONNECTED STRUCTURAL ANALYSIS (one shared alignment; no color credit)\n" +
+            $"Candidates tested: {r.structuralCandidatesEvaluated}\n" +
+            $"Winning candidate: {r.structuralWinningCandidateNumber}\n" +
+            $"Target pivot hierarchy: {r.structuralTargetAnchorPath}\n" +
+            $"Participant pivot hierarchy: {r.structuralParticipantAnchorPath}\n" +
+            $"Winning target/participant symmetry options: {r.structuralTargetRotationIndex}/{r.structuralParticipantRotationIndex}\n" +
+            $"Structural residual: {r.structuralAlignmentResidualSum:F4}\n" +
             $"Connected Structural Pieces: {r.correctPositions}/{r.targetCount} ({r.PositionPercent:F2}%)\n" +
-            $"Position-only overlap (property alignment): {r.geometricPositionMatches}/{r.targetCount}\n" +
+            $"Position-only matches (same structural alignment): {r.geometricPositionMatches}/{r.targetCount}\n" +
             $"Connected structural missing: {r.structuralMissing}\n" +
             $"Structural Axis: {(r.axisEvaluated ? r.structuralAxisError.ToString("F2") + " deg" : "n/a")} " +
             $"({(r.structuralAxisCorrect ? "CORRECT" : "INCORRECT")}; axes {r.targetAxisCount}/{r.participantAxisCount})\n" +
-            $"Property alignment paired: {r.matches.Count}, unmatched target: {r.missing}, unmatched participant: {r.extra}\n\n" +
+            $"Shared alignment property pairs: {r.matches.Count}, unmatched target: {r.missing}, unmatched participant: {r.extra}\n\n" +
             "STAGE 2: TUBE COLORS\n" +
             $"Tube Colors: {r.correctColors}/{r.targetTubes} ({r.ColorPercent:F2}%)\n\n" +
             "STAGE 3: CONNECTOR TYPES\n" +

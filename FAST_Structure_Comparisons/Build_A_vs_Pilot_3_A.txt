@@ -1,0 +1,322 @@
+FAST_OPTIMAL_STRUCTURE_COMPARISON
+TargetRoot=Build A
+ParticipantRoot=Pilot 3 A
+AlignmentMode=SharedConnectedStructuralAlignmentForAllScores
+StructuralAlignmentMode=ConnectorSpecificConnectedAttachmentGraph
+AlignmentRotation=-4.470017E-08,8.4293724E-08,1.49075419E-08,1
+AlignmentTranslation=0.3950001,-3.03480157E-08,-0.394999921
+TargetUnit=0.19749999
+ParticipantUnit=0.19749999
+UnitsComparable=True
+GradeStatus=GRADED
+TargetPieces=12
+ParticipantPieces=11
+MatchedPieces=9
+MissingPieces=3
+ExtraPieces=2
+CorrectStructuralPositions=4
+TargetStructuralPositions=12
+StructureAccuracyPercent=33.3333321
+StructuralMatchedPieces=4
+StructuralMissingPieces=8
+PositionMatchesInSharedStructuralAlignment=9
+StructuralCandidatesEvaluated=36
+StructuralWinningCandidateNumber=13
+StructuralCandidatesTruncated=0
+StructuralTargetPivotHierarchy=Build A/[0005]conn_3way
+StructuralParticipantPivotHierarchy=Pilot 3 A/[0001]conn_3way
+StructuralTargetRotationOption=0
+StructuralParticipantRotationOption=0
+StructuralAlignmentRotation=-4.470017E-08,8.4293724E-08,1.49075419E-08,1
+StructuralAlignmentTranslation=0.3950001,-3.03480157E-08,-0.394999921
+StructuralResidualSum=1.48654851E-06
+STRUCTURAL_MATCH
+TargetPath=Build A/[0004]tube (yellow)
+ParticipantPath=Pilot 3 A/[0002]tube (blue)
+TargetType=PIPE
+ParticipantType=PIPE
+NormalizedPositionError=5.913131E-07
+ConnectorRotationErrorDegrees=0
+END_STRUCTURAL_MATCH
+STRUCTURAL_MATCH
+TargetPath=Build A/[0005]conn_3way
+ParticipantPath=Pilot 3 A/[0001]conn_3way
+TargetType=C_3WAY
+ParticipantType=C_3WAY
+NormalizedPositionError=0
+ConnectorRotationErrorDegrees=0
+END_STRUCTURAL_MATCH
+STRUCTURAL_MATCH
+TargetPath=Build A/[0006]tube (green)
+ParticipantPath=Pilot 3 A/[0000]tube (green)
+TargetType=PIPE
+ParticipantType=PIPE
+NormalizedPositionError=5.580606E-07
+ConnectorRotationErrorDegrees=0
+END_STRUCTURAL_MATCH
+STRUCTURAL_MATCH
+TargetPath=Build A/[0008]tube (red)
+ParticipantPath=Pilot 3 A/[0005]tube (red)
+TargetType=PIPE
+ParticipantType=PIPE
+NormalizedPositionError=3.37174782E-07
+ConnectorRotationErrorDegrees=0
+END_STRUCTURAL_MATCH
+PROPERTY_MATCHES_BEGIN
+TubeColorAccuracyPercent=57.1428566
+ConnectorAccuracyPercent=40
+OrientationAccuracyPercent=58.3333321
+ConnectionAccuracyPercent=36.363636
+CorrectTubeColors=4
+TargetTubeCount=7
+CorrectConnectors=2
+TargetConnectorCount=5
+CorrectConnections=4
+TargetConnectionCount=11
+MATCH
+TargetName=conn_Elbow
+TargetPath=Build A/[0003]conn_Elbow
+ParticipantName=conn_3way
+ParticipantPath=Pilot 3 A/[0003]conn_3way
+TargetType=C_ELBOW
+ParticipantType=C_3WAY
+TargetColor=BLACK
+ParticipantColor=BLACK
+TargetPosition=0.395000041,-2.96591871E-08,4.161604E-08
+OriginalParticipantPosition=-7.54712346E-08,-1.04046194E-08,0.395
+AlignedParticipantPosition=0.39500007,-5.43950529E-09,7.4505806E-08
+TargetRotation=0.5,0.50000006,-0.4999999,-0.50000006
+OriginalParticipantRotation=3.09123429E-08,0.7071068,3.090554E-08,0.7071068
+AlignedParticipantRotation=-1.12366738E-08,0.7071069,9.838967E-09,0.707106769
+PositionError=2.47434258E-07
+PositionCorrect=True
+OrientationErrorDegrees=181
+OrientationCorrect=False
+PropertyGeometricPositionCorrect=True
+ColorCorrect=False
+ConnectorCorrect=False
+CorrespondenceAmbiguous=False
+END_MATCH
+MATCH
+TargetName=tube (yellow)
+TargetPath=Build A/[0004]tube (yellow)
+ParticipantName=tube (blue)
+ParticipantPath=Pilot 3 A/[0002]tube (blue)
+TargetType=PIPE
+ParticipantType=PIPE
+TargetColor=YELLOW
+ParticipantColor=BLUE
+TargetPosition=0.39500007,-2.99969543E-08,-0.197499946
+OriginalParticipantPosition=2.1869937E-08,5.44023351E-08,0.1975
+AlignedParticipantPosition=0.39500016,4.171089E-08,-0.197499916
+TargetRotation=-9.051007E-08,-1.10764142E-09,0.7071069,-0.7071068
+OriginalParticipantRotation=9.27267862E-08,3.090527E-08,-0.7071068,0.7071068
+AlignedParticipantRotation=1.51432322E-09,5.89021454E-08,-0.7071068,0.7071068
+PositionError=5.913131E-07
+PositionCorrect=True
+OrientationErrorDegrees=0
+OrientationCorrect=True
+PropertyGeometricPositionCorrect=True
+ColorCorrect=False
+ConnectorCorrect=False
+CorrespondenceAmbiguous=False
+END_MATCH
+MATCH
+TargetName=conn_3way
+TargetPath=Build A/[0005]conn_3way
+ParticipantName=conn_3way
+ParticipantPath=Pilot 3 A/[0001]conn_3way
+TargetType=C_3WAY
+ParticipantType=C_3WAY
+TargetColor=BLACK
+ParticipantColor=BLACK
+TargetPosition=0.3950001,-3.034802E-08,-0.394999921
+OriginalParticipantPosition=0,0,0
+AlignedParticipantPosition=0.3950001,-3.034802E-08,-0.394999921
+TargetRotation=-4.470017E-08,8.4293724E-08,1.49075419E-08,1
+OriginalParticipantRotation=0,0,0,1
+AlignedParticipantRotation=-4.470017E-08,8.4293724E-08,1.49075419E-08,1
+PositionError=0
+PositionCorrect=True
+OrientationErrorDegrees=0
+OrientationCorrect=True
+PropertyGeometricPositionCorrect=True
+ColorCorrect=False
+ConnectorCorrect=True
+CorrespondenceAmbiguous=False
+END_MATCH
+MATCH
+TargetName=tube (green)
+TargetPath=Build A/[0006]tube (green)
+ParticipantName=tube (green)
+ParticipantPath=Pilot 3 A/[0000]tube (green)
+TargetType=PIPE
+ParticipantType=PIPE
+TargetColor=GREEN
+ParticipantColor=GREEN
+TargetPosition=0.59250015,-4.52128E-08,-0.394999921
+OriginalParticipantPosition=0.19749999,4.002931E-08,-2.29096937E-08
+AlignedParticipantPosition=0.5925001,1.55697641E-08,-0.394999981
+TargetRotation=-0.5000001,0.5,0.49999994,-0.5
+OriginalParticipantRotation=-0.5,0.5,0.50000006,-0.50000006
+AlignedParticipantRotation=-0.49999994,0.49999997,0.50000006,-0.5000001
+PositionError=5.580606E-07
+PositionCorrect=True
+OrientationErrorDegrees=0
+OrientationCorrect=True
+PropertyGeometricPositionCorrect=True
+ColorCorrect=True
+ConnectorCorrect=False
+CorrespondenceAmbiguous=False
+END_MATCH
+MATCH
+TargetName=conn_Elbow
+TargetPath=Build A/[0007]conn_Elbow
+ParticipantName=conn_3way
+ParticipantPath=Pilot 3 A/[0006]conn_3way
+TargetType=C_ELBOW
+ParticipantType=C_3WAY
+TargetColor=BLACK
+ParticipantColor=BLACK
+TargetPosition=0.7900002,5.91862772E-08,-0.3949999
+OriginalParticipantPosition=0.394999981,-3.91506632E-08,-4.5782226E-08
+AlignedParticipantPosition=0.7900001,-5.77217349E-08,-0.395000041
+TargetRotation=-0.5000001,0.5,0.5,-0.5
+OriginalParticipantRotation=-1.74585484E-08,-0.7071067,5.960344E-08,0.7071069
+AlignedParticipantRotation=-3.852512E-08,-0.70710665,1.01752455E-07,0.707106948
+PositionError=1.10329245E-06
+PositionCorrect=True
+OrientationErrorDegrees=181
+OrientationCorrect=False
+PropertyGeometricPositionCorrect=True
+ColorCorrect=False
+ConnectorCorrect=False
+CorrespondenceAmbiguous=False
+END_MATCH
+MATCH
+TargetName=tube (red)
+TargetPath=Build A/[0008]tube (red)
+ParticipantName=tube (red)
+ParticipantPath=Pilot 3 A/[0005]tube (red)
+TargetType=PIPE
+ParticipantType=PIPE
+TargetColor=RED
+ParticipantColor=RED
+TargetPosition=0.3950001,0.197499856,-0.395000041
+OriginalParticipantPosition=-3.97337772E-08,0.197499886,-5.43514034E-08
+AlignedParticipantPosition=0.395000041,0.197499856,-0.394999981
+TargetRotation=-0.500000238,-0.50000006,-0.499999881,0.50000006
+OriginalParticipantRotation=-0.5000001,-0.5,-0.49999994,0.49999997
+AlignedParticipantRotation=-0.5000002,-0.5,-0.499999881,0.5
+PositionError=3.37174782E-07
+PositionCorrect=True
+OrientationErrorDegrees=0
+OrientationCorrect=True
+PropertyGeometricPositionCorrect=True
+ColorCorrect=True
+ConnectorCorrect=False
+CorrespondenceAmbiguous=False
+END_MATCH
+MATCH
+TargetName=conn_3way
+TargetPath=Build A/[0009]conn_3way
+ParticipantName=conn_3way
+ParticipantPath=Pilot 3 A/[0008]conn_3way
+TargetType=C_3WAY
+ParticipantType=C_3WAY
+TargetColor=BLACK
+ParticipantColor=BLACK
+TargetPosition=0.790000141,-5.9347478E-08,8.323231E-08
+OriginalParticipantPosition=0.395,-4.954927E-08,0.394999981
+AlignedParticipantPosition=0.7900002,-3.28072E-08,-1.49011612E-08
+TargetRotation=-3.24688578E-08,0.7071069,-3.245517E-08,0.707106769
+OriginalParticipantRotation=-9.8136816E-08,0.7071069,2.10677431E-08,0.7071067
+AlignedParticipantRotation=-1.40285835E-07,0.707106948,1.1769175E-12,0.70710665
+PositionError=6.02222144E-07
+PositionCorrect=True
+OrientationErrorDegrees=0
+OrientationCorrect=True
+PropertyGeometricPositionCorrect=True
+ColorCorrect=False
+ConnectorCorrect=True
+CorrespondenceAmbiguous=False
+END_MATCH
+MATCH
+TargetName=tube (blue)
+TargetPath=Build A/[0010]tube (blue)
+ParticipantName=tube (blue)
+ParticipantPath=Pilot 3 A/[0007]tube (blue)
+TargetType=PIPE
+ParticipantType=PIPE
+TargetColor=BLUE
+ParticipantColor=BLUE
+TargetPosition=0.79000926,7.08568223E-06,-0.197477981
+OriginalParticipantPosition=0.395,1.52576831E-08,0.197499961
+AlignedParticipantPosition=0.790000141,1.43431826E-08,-0.19750002
+TargetRotation=-5.48672651E-05,-5.31093574E-05,0.7072569,-0.7069568
+OriginalParticipantRotation=-2.86942452E-08,1.34480134E-08,-0.7071067,0.7071068
+AlignedParticipantRotation=-1.199067E-07,4.1444892E-08,-0.7071067,0.7071068
+PositionError=0.000125977545
+PositionCorrect=True
+OrientationErrorDegrees=0
+OrientationCorrect=True
+PropertyGeometricPositionCorrect=True
+ColorCorrect=True
+ConnectorCorrect=False
+CorrespondenceAmbiguous=False
+END_MATCH
+MATCH
+TargetName=tube (yellow)
+TargetPath=Build A/[0011]tube (yellow)
+ParticipantName=tube (yellow)
+ParticipantPath=Pilot 3 A/[0009]tube (yellow)
+TargetType=PIPE
+ParticipantType=PIPE
+TargetColor=YELLOW
+ParticipantColor=YELLOW
+TargetPosition=0.9875002,4.502493E-08,1.04058593E-07
+OriginalParticipantPosition=0.5925,-9.516953E-09,0.394999951
+AlignedParticipantPosition=0.9875001,1.31135867E-08,-8.940697E-08
+TargetRotation=-0.49999997,0.50000006,0.5,-0.50000006
+OriginalParticipantRotation=-0.499999881,0.50000006,0.49999997,-0.5000002
+AlignedParticipantRotation=-0.499999821,0.50000006,0.49999997,-0.500000238
+PositionError=1.07841333E-06
+PositionCorrect=True
+OrientationErrorDegrees=0
+OrientationCorrect=True
+PropertyGeometricPositionCorrect=True
+ColorCorrect=True
+ConnectorCorrect=False
+CorrespondenceAmbiguous=False
+END_MATCH
+PROPERTY_MATCHES_END
+STRUCTURAL_DIAGNOSTICS_BEGIN
+[STRUCTURAL GRAPH] 4/12 connected pieces; position-only overlap=9/12; target edges=11, participant edges=10; candidate rotations=36, incomplete searches=0
+[STRUCTURAL PIVOT] target=Build A/[0005]conn_3way participant=Pilot 3 A/[0001]conn_3way targetRotationOption=0 participantRotationOption=0
+[STRUCTURAL PASS] target=Build A/[0004]tube (yellow) participant=Pilot 3 A/[0002]tube (blue) positionError=0.0000 connectorRotationError=0.00
+[STRUCTURAL PASS] target=Build A/[0005]conn_3way participant=Pilot 3 A/[0001]conn_3way positionError=0.0000 connectorRotationError=0.00
+[STRUCTURAL PASS] target=Build A/[0006]tube (green) participant=Pilot 3 A/[0000]tube (green) positionError=0.0000 connectorRotationError=0.00
+[STRUCTURAL PASS] target=Build A/[0008]tube (red) participant=Pilot 3 A/[0005]tube (red) positionError=0.0000 connectorRotationError=0.00
+[STRUCTURAL NO CREDIT] Build A/[0000]tube (red) reason=matching type exists, but not at the required structural position
+[STRUCTURAL NO CREDIT] Build A/[0001]conn_3way reason=matching type exists, but not at the required structural position
+[STRUCTURAL NO CREDIT] Build A/[0002]tube (blue) reason=matching type exists, but not at the required structural position
+[STRUCTURAL NO CREDIT] Build A/[0003]conn_Elbow reason=no participant piece with matching type
+[STRUCTURAL NO CREDIT] Build A/[0007]conn_Elbow reason=no participant piece with matching type
+[STRUCTURAL NO CREDIT] Build A/[0009]conn_3way reason=attachment path broken or candidate needed by another branch
+[STRUCTURAL NO CREDIT] Build A/[0010]tube (blue) reason=attachment path broken or candidate needed by another branch
+[STRUCTURAL NO CREDIT] Build A/[0011]tube (yellow) reason=attachment path broken or candidate needed by another branch
+[SHARED ALIGNMENT] 36 candidate rotations; target=Build A/[0005]conn_3way, participant=Pilot 3 A/[0001]conn_3way, symmetries=0/0; structural=4/12, property pairs=9, colors=4, connectors=2, connections=4/11
+STRUCTURAL_DIAGNOSTICS_END
+CONNECTION_DETAILS_BEGIN
+[CONNECTION] tube (red) <-> conn_3way: missing mapped tube
+[CONNECTION] tube (blue) <-> conn_3way: missing mapped tube
+[CONNECTION] tube (blue) <-> conn_Elbow: missing mapped tube
+[CONNECTION] tube (yellow) <-> conn_Elbow: wrong tube color
+[CONNECTION] tube (yellow) <-> conn_3way: wrong tube color
+[CONNECTION] tube (green) <-> conn_3way: PASS
+[CONNECTION] tube (red) <-> conn_3way: PASS
+[CONNECTION] tube (green) <-> conn_Elbow: wrong connector type
+[CONNECTION] tube (blue) <-> conn_Elbow: wrong connector type
+[CONNECTION] tube (blue) <-> conn_3way: PASS
+[CONNECTION] tube (yellow) <-> conn_3way: PASS
+CONNECTION_DETAILS_END

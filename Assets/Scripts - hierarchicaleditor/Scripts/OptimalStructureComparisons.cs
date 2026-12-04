@@ -14,7 +14,7 @@ public class OptimalStructureComparisons : MonoBehaviour
     [Header("Shared Grading Settings - must match BuildGrader")]
     [SerializeField] private FASTSharedGrading.Settings gradingSettings = new FASTSharedGrading.Settings();
     [Header("Output")]
-    [SerializeField] private string comparisonFolderName = "FAST_Structure_Comparisons";
+    [SerializeField] private string comparisonFolderName = "FAST_Comparisons";
     [SerializeField] private bool addTimestampToFileName = false;
     [SerializeField] private bool verboseLog = true;
     public FASTSharedGrading.Result LastResult {get;private set;}
@@ -33,7 +33,7 @@ public class OptimalStructureComparisons : MonoBehaviour
             ? "FAST_Structure_Comparisons"
             : comparisonFolderName.Trim();
 
-        return Path.Combine(name); //can add 
+        return Path.Combine(name);
     }
 
 
@@ -49,9 +49,8 @@ public class OptimalStructureComparisons : MonoBehaviour
         LastResult=FASTSharedGrading.Grade(targetBuildRoot,participantBuildRoot,gradingSettings);
 
         if (LastResult != null && !LastResult.unitsComparable)
-            Debug.LogWarning("FAST: result is NOT GRADED - one of the builds has no " +
-                "connectors or no tubes, so the two share no common frame. The file " +
-                "will be written with zeros.");
+            Debug.LogWarning("FAST: result is NOT GRADED - no valid shared alignment or a consistency check failed. " +
+                "The report is marked NOT_GRADED; do not use its scores.");
 
         return LastResult;
     }
@@ -80,13 +79,14 @@ public class OptimalStructureComparisons : MonoBehaviour
         sb.AppendLine("FAST_OPTIMAL_STRUCTURE_COMPARISON");
         sb.AppendLine("TargetRoot="+targetBuildRoot.name);
         sb.AppendLine("ParticipantRoot="+participantBuildRoot.name);
-        sb.AppendLine("AlignmentMode=OriginalConnectorAnchor24RotationSearchForPropertyScores");
+        sb.AppendLine("AlignmentMode=SharedConnectedStructuralAlignmentForAllScores");
         sb.AppendLine("StructuralAlignmentMode=ConnectorSpecificConnectedAttachmentGraph");
         sb.AppendLine("AlignmentRotation="+Q(r.alignmentRotation));
         sb.AppendLine("AlignmentTranslation="+V(r.alignmentTranslation));
         sb.AppendLine("TargetUnit="+F(r.targetUnit));
         sb.AppendLine("ParticipantUnit="+F(r.participantUnit));
         sb.AppendLine("UnitsComparable="+r.unitsComparable);
+        sb.AppendLine("GradeStatus="+(r.unitsComparable ? "GRADED" : "NOT_GRADED"));
         sb.AppendLine("TargetPieces="+r.targetCount);
         sb.AppendLine("ParticipantPieces="+r.participantCount);
         sb.AppendLine("MatchedPieces="+r.matches.Count);
@@ -97,8 +97,9 @@ public class OptimalStructureComparisons : MonoBehaviour
         sb.AppendLine("StructureAccuracyPercent="+F(r.PositionPercent));
         sb.AppendLine("StructuralMatchedPieces="+r.structurallyMatchedPieces);
         sb.AppendLine("StructuralMissingPieces="+r.structuralMissing);
-        sb.AppendLine("GeometricPositionMatchesForPropertyAlignment="+r.geometricPositionMatches);
+        sb.AppendLine("PositionMatchesInSharedStructuralAlignment="+r.geometricPositionMatches);
         sb.AppendLine("StructuralCandidatesEvaluated="+r.structuralCandidatesEvaluated);
+        sb.AppendLine("StructuralWinningCandidateNumber="+r.structuralWinningCandidateNumber);
         sb.AppendLine("StructuralCandidatesTruncated="+r.structuralCandidatesTruncated);
         sb.AppendLine("StructuralTargetPivotHierarchy="+r.structuralTargetAnchorPath);
         sb.AppendLine("StructuralParticipantPivotHierarchy="+r.structuralParticipantAnchorPath);
@@ -123,11 +124,19 @@ public class OptimalStructureComparisons : MonoBehaviour
         sb.AppendLine("ConnectorAccuracyPercent="+F(r.ConnectorPercent));
         sb.AppendLine("OrientationAccuracyPercent="+F(r.OrientationPercent));
         sb.AppendLine("ConnectionAccuracyPercent="+F(r.ConnectionPercent));
+        sb.AppendLine("CorrectTubeColors="+r.correctColors);
+        sb.AppendLine("TargetTubeCount="+r.targetTubes);
+        sb.AppendLine("CorrectConnectors="+r.correctConnectors);
+        sb.AppendLine("TargetConnectorCount="+r.targetConnectors);
+        sb.AppendLine("CorrectConnections="+r.correctConnections);
+        sb.AppendLine("TargetConnectionCount="+r.targetConnections);
         foreach(var m in r.matches)
         {
             sb.AppendLine("MATCH");
             sb.AppendLine("TargetName="+m.target.name);
+            sb.AppendLine("TargetPath="+FASTSharedGrading.AnchorHierarchyPath(targetBuildRoot,m.target.transform));
             sb.AppendLine("ParticipantName="+m.participant.name);
+            sb.AppendLine("ParticipantPath="+FASTSharedGrading.AnchorHierarchyPath(participantBuildRoot,m.participant.transform));
             sb.AppendLine("TargetType="+m.target.pieceType);
             sb.AppendLine("ParticipantType="+m.participant.pieceType);
             sb.AppendLine("TargetColor="+m.target.pieceColor);
@@ -151,7 +160,8 @@ public class OptimalStructureComparisons : MonoBehaviour
         sb.AppendLine("PROPERTY_MATCHES_END");
         sb.AppendLine("STRUCTURAL_DIAGNOSTICS_BEGIN");
         foreach (var entry in r.diagnosticLog)
-            if (entry.StartsWith("[STRUCTURAL")) sb.AppendLine(entry);
+            if (entry.StartsWith("[STRUCTURAL") || entry.StartsWith("[SHARED ALIGNMENT") ||
+                entry.StartsWith("[NOT GRADED") || entry.StartsWith("[INVARIANT FAILURE")) sb.AppendLine(entry);
         sb.AppendLine("STRUCTURAL_DIAGNOSTICS_END");
         sb.AppendLine("CONNECTION_DETAILS_BEGIN");
         foreach (var entry in r.connectionLog) sb.AppendLine(entry);

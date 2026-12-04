@@ -75,7 +75,7 @@ public class OptimalStructureVisualizer : MonoBehaviour
     public void LoadComparison()
     {
         string directory = $"FAST_Structure_Comparisons";
-        string path = Path.Combine(directory, fileName);
+        string path = Path.Combine(directory);
         //string path =
         //    Path.Combine(
         //        Application.persistentDataPath,
@@ -83,51 +83,36 @@ public class OptimalStructureVisualizer : MonoBehaviour
 
         if (!File.Exists(path))
         {
-            Debug.LogError(
-                "Comparison file was not found:\n" +
-                path);
+            Debug.LogError("Comparison file was not found:\n" +path);
 
             return;
         }
 
         matches.Clear();
 
-        string[] lines =
-            File.ReadAllLines(path);
+        string[] lines = File.ReadAllLines(path);
 
-        SavedMatch current =
-            null;
+        SavedMatch current = null;
 
         foreach (string rawLine in lines)
         {
-            string line =
-                rawLine.Trim();
+            string line = rawLine.Trim();
 
-            if (line.StartsWith(
-                    "MeanPositionError="))
+            if (line.StartsWith("MeanPositionError="))
             {
-                meanPositionError =
-                    ParseFloat(
-                        Value(line));
+                meanPositionError = ParseFloat(Value(line));
             }
-            else if (line.StartsWith(
-                         "RMSPositionError="))
+            else if (line.StartsWith("RMSPositionError="))
             {
-                rmsPositionError =
-                    ParseFloat(
-                        Value(line));
+                rmsPositionError = ParseFloat(Value(line));
             }
-            else if (line.StartsWith(
-                         "NormalizedStructureError="))
+            else if (line.StartsWith("NormalizedStructureError="))
             {
-                normalizedStructureError =
-                    ParseFloat(
-                        Value(line));
+                normalizedStructureError = ParseFloat(Value(line));
             }
             else if (line == "MATCH")
             {
-                current =
-                    new SavedMatch();
+                current = new SavedMatch();
             }
             else if (line == "END_MATCH")
             {
@@ -139,14 +124,11 @@ public class OptimalStructureVisualizer : MonoBehaviour
             }
             else if (current != null)
             {
-                ParseMatchLine(
-                    current,
-                    line);
+                ParseMatchLine(current,line);
             }
         }
 
-        loadedMatchCount =
-            matches.Count;
+        loadedMatchCount =matches.Count;
 
         Debug.Log(
             $"Loaded {loadedMatchCount} optimal matches.\n" +

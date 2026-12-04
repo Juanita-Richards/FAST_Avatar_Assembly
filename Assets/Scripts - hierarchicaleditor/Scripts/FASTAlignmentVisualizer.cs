@@ -14,8 +14,9 @@ public class FASTAlignmentVisualizer : MonoBehaviour
     [Header("Use the same roots and settings as BuildGrader")]
     [SerializeField] private BuildGrader buildGrader;
     [Header("Playback")]
+    [Tooltip("Connected Structural is the official grade. Geometric Property is the legacy 24-orientation debug preview only.")]
     [SerializeField] private FASTSharedGrading.AlignmentSearch alignmentSearch =
-        FASTSharedGrading.AlignmentSearch.GeometricProperty;
+        FASTSharedGrading.AlignmentSearch.ConnectedStructural;
     [SerializeField] private PlaybackMode playbackMode = PlaybackMode.AllCandidates;
     [SerializeField, Min(0f)] private float secondsPerCandidate = 0.25f;
     [SerializeField, Min(0f)] private float transitionSeconds = 0.1f;
@@ -73,7 +74,9 @@ public class FASTAlignmentVisualizer : MonoBehaviour
 
     private IEnumerator RecordAndPlay(Transform targetRoot, Transform participantRoot)
     {
-        status = "Recording actual grading candidates...";
+        var selectedSearch = alignmentSearch;
+        bool geometric = selectedSearch == FASTSharedGrading.AlignmentSearch.GeometricProperty;
+        status = geometric ? "Recording 24-orientation debug candidates (not grading)..." : "Recording actual grading candidates...";
         yield return null; // Let the status render before the synchronous grading pass.
         if (targetRoot == null || participantRoot == null)
         {
@@ -84,8 +87,11 @@ public class FASTAlignmentVisualizer : MonoBehaviour
         var trace = new List<FASTSharedGrading.AlignmentCandidate>();
         try
         {
-            LastResult = FASTSharedGrading.Grade(targetRoot, participantRoot,
-                buildGrader.GradingSettings, trace);
+            if (geometric)
+                trace = FASTSharedGrading.TraceGeometricDebug(targetRoot, participantRoot, buildGrader.GradingSettings);
+            else
+                LastResult = FASTSharedGrading.Grade(targetRoot, participantRoot,
+                    buildGrader.GradingSettings, trace);
         }
         catch (System.Exception exception)
         {
@@ -94,13 +100,13 @@ public class FASTAlignmentVisualizer : MonoBehaviour
             playback = null;
         }
         if (playback == null) yield break;
-        if (LastResult == null || !LastResult.unitsComparable)
+        if (!geometric && (LastResult == null || !LastResult.unitsComparable))
         {
             status = "No comparable alignment";
             playback = null;
             yield break;
         }
-        var candidates = trace.Where(c => c.search == alignmentSearch).ToList();
+        var candidates = trace.Where(c => c.search == selectedSearch).ToList();
         totalCandidates = candidates.Count;
         var winner = candidates.LastOrDefault(c => c.improved);
         if (winner == null)
@@ -109,16 +115,23 @@ public class FASTAlignmentVisualizer : MonoBehaviour
             playback = null;
             yield break;
         }
-        // Verify that the last improving trace entry is the grader's actual winner.
-        bool geometric = alignmentSearch == FASTSharedGrading.AlignmentSearch.GeometricProperty;
-        Quaternion expectedRotation = geometric ? LastResult.alignmentRotation : LastResult.structuralAlignmentRotation;
-        Vector3 expectedTranslation = geometric ? LastResult.alignmentTranslation : LastResult.structuralAlignmentTranslation;
-        int expectedCount = geometric ? LastResult.geometricPositionMatches : LastResult.correctPositions;
-        int expectedCandidates = geometric ? LastResult.alignmentCandidatesEvaluated : LastResult.structuralCandidatesEvaluated;
-        if (winner.matchedCount != expectedCount || totalCandidates != expectedCandidates ||
-            Quaternion.Angle(winner.rotation, expectedRotation) > 0.01f ||
-            Vector3.Distance(winner.translation, expectedTranslation) > 0.0001f)
-            Debug.LogWarning("FAST preview: trace and final grading result differ; check the alignment logs.", this);
+        // Official playback must end at the exact pose and scores used for grading.
+        // The legacy debug trace has no grading Result and cannot affect it.
+        if (!geometric && (winner.matchedCount != LastResult.correctPositions ||
+            totalCandidates != LastResult.structuralCandidatesEvaluated ||
+            winner.candidateNumber != LastResult.structuralWinningCandidateNumber ||
+            winner.propertyMatches != LastResult.geometricPositionMatches ||
+            winner.correctColors != LastResult.correctColors ||
+            winner.correctConnectors != LastResult.correctConnectors ||
+            winner.correctConnections != LastResult.correctConnections ||
+            Quaternion.Angle(winner.rotation, LastResult.alignmentRotation) > 0.01f ||
+            Vector3.Distance(winner.translation, LastResult.alignmentTranslation) > 0.0001f))
+        {
+            Debug.LogError("FAST preview: trace and final grade differ; playback cancelled.", this);
+            status = "Alignment verification failed";
+            playback = null;
+            yield break;
+        }
         // This duplicates only the mesh hierarchy, not gameplay components.
         ghost = new GameObject("FAST Alignment Preview (mesh only)").transform;
         ghost.SetParent(targetRoot, false);
@@ -148,7 +161,7 @@ public class FASTAlignmentVisualizer : MonoBehaviour
             status = "Returning to winner";
             yield return MovePreview(winner);
         }
-        status = "Winning alignment";
+        status = geometric ? "Debug winner (not used for grading)" : "Winning grading alignment";
         Debug.Log($"FAST preview winner: {winner.search}, candidate {winner.candidateNumber}/{totalCandidates}, " +
             $"matches {winner.matchedCount}/{winner.targetCount}, orientation index {winner.orientationIndex}, " +
             $"structural symmetry options {winner.targetRotationIndex}/{winner.participantRotationIndex}", this);
@@ -283,18 +296,25 @@ public class FASTAlignmentVisualizer : MonoBehaviour
     private void OnGUI()
     {
         if (!showGameViewStatus || !Application.isPlaying || (playback == null && current == null)) return;
-        GUILayout.BeginArea(new Rect(12, 12, Mathf.Min(520, Screen.width - 24), 250), GUI.skin.box);
+        GUILayout.BeginArea(new Rect(12, 12, Mathf.Min(520, Screen.width - 24), 315), GUI.skin.box);
         GUILayout.Label("FAST ALIGNMENT — " + status);
         if (current != null)
         {
-            GUILayout.Label(current.search + " | Candidate " + current.candidateNumber + "/" + totalCandidates);
+            GUILayout.Label((current.search == FASTSharedGrading.AlignmentSearch.GeometricProperty
+                ? "24-orientation DEBUG ONLY" : "Connected Structural — official grading") +
+                " | Candidate " + current.candidateNumber + "/" + totalCandidates);
             GUILayout.Label("Target pivot: " + current.targetPivotPath);
             GUILayout.Label("Participant pivot: " + current.participantPivotPath);
-            GUILayout.Label(current.search == FASTSharedGrading.AlignmentSearch.GeometricProperty ? "Orientation index: " + current.orientationIndex + " / 23"
+            GUILayout.Label(current.search == FASTSharedGrading.AlignmentSearch.GeometricProperty
+                ? "Orientation index: " + current.orientationIndex + " / 23"
                 : "Target / participant symmetry: " + current.targetRotationIndex + " / " + current.participantRotationIndex);
             GUILayout.Label("Matches: " + current.matchedCount + "/" + current.targetCount +
                 (current.rejected ? " (rejected)" : current.truncated ? " (search truncated)" : ""));
-            GUILayout.Label("Residual: " + current.residual.ToString("F4") + (current.improved ? " | New best at this step" : ""));
+            if (current.search == FASTSharedGrading.AlignmentSearch.ConnectedStructural && !current.rejected)
+                GUILayout.Label($"Property pairs: {current.propertyMatches} | Colors: {current.correctColors} | " +
+                    $"Connectors: {current.correctConnectors} | Connections: {current.correctConnections}");
+            GUILayout.Label("Residual: " + current.residual.ToString("F4") +
+                (current.improved ? " | New best at this step" : ""));
         }
         if (GUILayout.Button("Stop / Remove Preview")) StopAlignment();
         GUILayout.EndArea();
