@@ -11737,6 +11737,7 @@ GameObject:
   - component: {fileID: 2009159070}
   - component: {fileID: 2009159069}
   - component: {fileID: 2009159073}
+  - component: {fileID: 2009159074}
   m_Layer: 0
   m_Name: Build Grader
   m_TagString: Untagged
@@ -11801,7 +11802,7 @@ MonoBehaviour:
     coAlignMaxIterations: 8
   comparisonFolderName: FAST_Structure_Comparisons
   addTimestampToFileName: 0
-  verboseLog: 1
+  verboseLog: 0
 --- !u!114 &2009159071
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -11821,14 +11822,14 @@ MonoBehaviour:
     orientationToleranceDegrees: 10
     axisToleranceDegrees: 10
     connectionPortTolerance: 0.02
-    connectionPortAngleTolerance: 10
+    connectionPortAngleTolerance: 0
     alignWholeBuildRotation: 1
     correspondenceAmbiguityThreshold: 0.03
     coAlignCorrespondences: 1
     coAlignSolveRotation: 1
     coAlignScaleClamp: 0.25
     coAlignMaxIterations: 8
-  verboseLog: 1
+  verboseLog: 0
 --- !u!4 &2009159072
 Transform:
   m_ObjectHideFlags: 0
@@ -11868,6 +11869,30 @@ MonoBehaviour:
   meanPositionError: 0
   rmsPositionError: 0
   normalizedStructureError: 0
+--- !u!114 &2009159074
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2009159068}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2fddafde68c27434e9c1b0f19ba67045, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: FAB::FASTAlignmentVisualizer
+  buildGrader: {fileID: 2009159071}
+  alignmentSearch: 1
+  playbackMode: 2
+  secondsPerCandidate: 0.25
+  transitionSeconds: 0.1
+  playOnStart: 1
+  removePreviewAtEnd: 0
+  previewMaterial: {fileID: 0}
+  showGameViewStatus: 1
+  showPivotMarkers: 1
+  showMatchedMarkers: 1
+  markerRadius: 0.025
 --- !u!1 &2015311945
 GameObject:
   m_ObjectHideFlags: 0

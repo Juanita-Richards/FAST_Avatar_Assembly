@@ -11,6 +11,11 @@ public class BuildGrader : MonoBehaviour
     [SerializeField] private FASTSharedGrading.Settings gradingSettings = new FASTSharedGrading.Settings();
     [SerializeField] private bool verboseLog = true;
 
+    // Read-only access for the visualization component; grading settings stay shared.
+    public Transform TargetBuildRoot => targetBuildRoot;
+    public Transform ParticipantBuildRoot => participantBuildRoot;
+    public FASTSharedGrading.Settings GradingSettings => gradingSettings;
+
     [Serializable] public class GradeResult
     {
         public int targetPieceCount, participantPieceCount, matchedPieceCount, missingPieces, extraPieces;

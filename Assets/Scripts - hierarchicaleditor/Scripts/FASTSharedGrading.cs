@@ -7,6 +7,23 @@ using PlayStructure;
 // Shared source of truth for OSC and BuildGrader.
 public static class FASTSharedGrading
 {
+    public enum AlignmentSearch { GeometricProperty, ConnectedStructural }
+
+    // Optional trace only: no effect on candidate selection or score calculation.
+    public sealed class AlignmentCandidate
+    {
+        public AlignmentSearch search;
+        public int candidateNumber, orientationIndex = -1;
+        public int targetRotationIndex = -1, participantRotationIndex = -1;
+        public int matchedCount, targetCount;
+        public float residual, scale = 1f;
+        public bool improved, rejected, truncated;
+        public Quaternion rotation;
+        public Vector3 translation, targetPivotLocal, participantPivotLocal;
+        public string targetPivotPath, participantPivotPath;
+        public Vector3[] matchedParticipantLocal;
+    }
+
     [Serializable] public class Pair
     {
         public BuildingPiece target, participant;
@@ -756,7 +773,8 @@ public static class FASTSharedGrading
         float pu, float tu, Settings settings,
         out Quaternion bestRotation, out Vector3 bestTranslation,
         out List<Tuple<int, int>> bestMatches, out int bestPAnchor, out int bestTAnchor,
-        out int bestOrientation, out int candidatesEvaluated, out float bestError)
+        out int bestOrientation, out int candidatesEvaluated, out float bestError,
+        List<AlignmentCandidate> trace)
     {
         var pPoints = ps.Select(p => (Local(participantRoot, p) - pc) / pu).ToArray();
         var tPoints = ts.Select(t => (Local(targetRoot, t) - tc) / tu).ToArray();
@@ -784,8 +802,22 @@ public static class FASTSharedGrading
                     var mapping = AnchorAssignment(ps, ts, pPoints, tPoints, q, shift,
                         pi, ti, settings.PositionTolerance, out error);
                     candidatesEvaluated++;
-                    if (mapping.Count > bestMatches.Count ||
-                        (mapping.Count == bestMatches.Count && error < bestError - 1e-5f))
+                    bool improved = mapping.Count > bestMatches.Count ||
+                        (mapping.Count == bestMatches.Count && error < bestError - 1e-5f);
+                    if (trace != null)
+                        trace.Add(new AlignmentCandidate {
+                            search = AlignmentSearch.GeometricProperty,
+                            candidateNumber = candidatesEvaluated, orientationIndex = oi,
+                            matchedCount = mapping.Count, targetCount = ts.Count, residual = error,
+                            improved = improved, rotation = q, scale = tu / pu,
+                            translation = tc + tu * shift - (q * pc) * (tu / pu),
+                            targetPivotLocal = Local(targetRoot, ts[ti]),
+                            participantPivotLocal = Local(participantRoot, ps[pi]),
+                            targetPivotPath = AnchorHierarchyPath(targetRoot, ts[ti].transform),
+                            participantPivotPath = AnchorHierarchyPath(participantRoot, ps[pi].transform),
+                            matchedParticipantLocal = mapping.Select(pair => Local(participantRoot, ps[pair.Item1])).ToArray()
+                        });
+                    if (improved)
                     {
                         bestRotation = q; bestTranslation = shift;
                         bestMatches = mapping; bestError = error;
@@ -986,7 +1018,8 @@ public static class FASTSharedGrading
         List<BuildingPiece> ps, List<BuildingPiece> ts,
         Transform participantRoot, Transform targetRoot,
         Vector3 pc, Vector3 tc, float targetUnit, Settings settings,
-        StructureGraph targetGraph, StructureGraph participantGraph)
+        StructureGraph targetGraph, StructureGraph participantGraph,
+        List<AlignmentCandidate> trace)
     {
         var result = new ConnectedStructuralResult();
         // Deliberately use the TARGET unit for BOTH structures. A participant
@@ -1027,14 +1060,46 @@ public static class FASTSharedGrading
                                 eligible[t, p] = sameKind && rotationOK &&
                                     distances[t, p] <= settings.PositionTolerance + 1e-5f;
                             }
-                        if (!eligible[ti, pi]) continue;
+                        if (!eligible[ti, pi])
+                        {
+                            if (trace != null)
+                                trace.Add(new AlignmentCandidate {
+                                    search = AlignmentSearch.ConnectedStructural,
+                                    candidateNumber = result.candidates,
+                                    targetRotationIndex = to, participantRotationIndex = po,
+                                    targetCount = ts.Count, residual = float.PositiveInfinity, rejected = true,
+                                    rotation = q, translation = tc + targetUnit * shift - q * pc,
+                                    targetPivotLocal = Local(targetRoot, ts[ti]),
+                                    participantPivotLocal = Local(participantRoot, ps[pi]),
+                                    targetPivotPath = AnchorHierarchyPath(targetRoot, ts[ti].transform),
+                                    participantPivotPath = AnchorHierarchyPath(participantRoot, ps[pi].transform),
+                                    matchedParticipantLocal = new Vector3[0]
+                                });
+                            continue;
+                        }
                         var search = new BranchMatchSearch(ts.Count, ps.Count, ti, pi,
                             eligible, distances, targetGraph, participantGraph);
                         search.Run();
                         if (search.truncated) result.truncatedCandidates++;
-                        if (search.bestCount > result.matchedCount ||
+                        bool improved = search.bestCount > result.matchedCount ||
                             (search.bestCount == result.matchedCount &&
-                             search.bestError < result.residualSum - 1e-5f))
+                             search.bestError < result.residualSum - 1e-5f);
+                        if (trace != null)
+                            trace.Add(new AlignmentCandidate {
+                                search = AlignmentSearch.ConnectedStructural,
+                                candidateNumber = result.candidates,
+                                targetRotationIndex = to, participantRotationIndex = po,
+                                matchedCount = search.bestCount, targetCount = ts.Count,
+                                residual = search.bestError, improved = improved, truncated = search.truncated,
+                                rotation = q, translation = tc + targetUnit * shift - q * pc,
+                                targetPivotLocal = Local(targetRoot, ts[ti]),
+                                participantPivotLocal = Local(participantRoot, ps[pi]),
+                                targetPivotPath = AnchorHierarchyPath(targetRoot, ts[ti].transform),
+                                participantPivotPath = AnchorHierarchyPath(participantRoot, ps[pi].transform),
+                                matchedParticipantLocal = search.bestAssignment.Where(index => index >= 0)
+                                    .Select(index => Local(participantRoot, ps[index])).ToArray()
+                            });
+                        if (improved)
                         {
                             result.rotation = q;
                             result.translation = shift;
@@ -1062,13 +1127,14 @@ public static class FASTSharedGrading
         List<BuildingPiece> ts, Transform participantRoot, Transform targetRoot,
         Vector3 pc, Vector3 tc, float targetUnit, Settings settings,
         List<Tuple<BuildingPiece, BuildingPiece>> targetEdges,
-        List<Tuple<BuildingPiece, BuildingPiece>> participantEdges)
+        List<Tuple<BuildingPiece, BuildingPiece>> participantEdges,
+        List<AlignmentCandidate> trace)
     {
         var tGraph = MakeStructureGraph(ts, targetEdges);
         var pGraph = MakeStructureGraph(ps, participantEdges);
         r.geometricPositionMatches = r.correctPositions; // original position-only number
         var structural = FindConnectedStructuralAlignment(ps, ts, participantRoot,
-            targetRoot, pc, tc, targetUnit, settings, tGraph, pGraph);
+            targetRoot, pc, tc, targetUnit, settings, tGraph, pGraph, trace);
         r.structuralCandidatesEvaluated = structural.candidates;
         r.structuralCandidatesTruncated = structural.truncatedCandidates;
         r.structuralAlignmentRotation = structural.rotation;
@@ -1164,6 +1230,12 @@ public static class FASTSharedGrading
 
     public static Result Grade(Transform targetRoot, Transform participantRoot, Settings settings)
     {
+        return Grade(targetRoot, participantRoot, settings, null);
+    }
+
+    public static Result Grade(Transform targetRoot, Transform participantRoot, Settings settings,
+        List<AlignmentCandidate> trace)
+    {
         if (targetRoot == null || participantRoot == null)
         {
             Debug.LogError("FAST: assign both build roots.");
@@ -1204,7 +1276,7 @@ public static class FASTSharedGrading
         float residualSum;
         FindBestAnchoredAlignment(ps, ts, participantRoot, targetRoot, pc, tc, pu, tu,
             settings, out q, out shift, out mappings, out pa, out ta, out oi,
-            out evaluated, out residualSum);
+            out evaluated, out residualSum, trace);
         if (pa < 0 || ta < 0)
         {
             r.unitsComparable = false;
@@ -1347,11 +1419,34 @@ public static class FASTSharedGrading
         // only to guarantee that its alignment cannot change colors/connectors/
         // connections; the two stages use the same unchanged scene data.
         ApplyConnectedStructuralGrade(r, ps, ts, participantRoot, targetRoot,
-            pc, tc, tu, settings, targetEdges, participantEdges);
+            pc, tc, tu, settings, targetEdges, participantEdges, trace);
         return r;
     }
 
-   
+    static bool BetterAlignment(List<Tuple<int, int>> candidate, Quaternion cq,
+        List<Tuple<int, int>> current, Quaternion q, List<BuildingPiece> ps, List<BuildingPiece> ts,
+        Transform pr, Transform tr, Vector3 pc, Vector3 tc, float pu, float tu)
+    {
+        if (candidate.Count != current.Count) return candidate.Count > current.Count;
+        float candidateMax = 0f, currentMax = 0f;
+        float candidateSum = 0f, currentSum = 0f;
+        foreach (var pair in candidate)
+        {
+            float d = Vector3.Distance(cq * ((Local(pr, ps[pair.Item1]) - pc) / pu),
+                (Local(tr, ts[pair.Item2]) - tc) / tu);
+            candidateMax = Mathf.Max(candidateMax, d);
+            candidateSum += d;
+        }
+        foreach (var pair in current)
+        {
+            float d = Vector3.Distance(q * ((Local(pr, ps[pair.Item1]) - pc) / pu),
+                (Local(tr, ts[pair.Item2]) - tc) / tu);
+            currentMax = Mathf.Max(currentMax, d);
+            currentSum += d;
+        }
+        return candidateMax < currentMax - 1e-5f ||
+            (Mathf.Abs(candidateMax - currentMax) <= 1e-5f && candidateSum < currentSum - 1e-5f);
+    }
 
     public static void Log(Result r, bool details)
     {
